@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      # no ".[ml]" extra: tests are pure functions, torch not needed in CI
+      - run: uv pip install --system -e . pytest ruff
+      - run: ruff check app worker cli ml tests
+      - run: ruff format --check app worker cli ml tests
+      - run: pytest tests/ -q

@@ -1,7 +1,7 @@
 """devmem CLI: ingest markdown files / git repos, search via Postgres FTS.
 
-  devmem ingest <path>   .md files (recursive) + git log if <path> is a repo
-  devmem search <query>  full-text search (websearch syntax: quotes, OR, -exclude)
+devmem ingest <path>   .md files (recursive) + git log if <path> is a repo
+devmem search <query>  full-text search (websearch syntax: quotes, OR, -exclude)
 """
 
 import argparse
@@ -59,9 +59,7 @@ async def _queue_document(
 
     # same path, different content -> file changed: drop the stale version
     old = (
-        await session.execute(
-            text("SELECT id FROM documents WHERE raw_uri = :u"), {"u": raw_uri}
-        )
+        await session.execute(text("SELECT id FROM documents WHERE raw_uri = :u"), {"u": raw_uri})
     ).first()
     if old:
         await session.execute(text("DELETE FROM jobs WHERE doc_id = :id"), {"id": old.id})
