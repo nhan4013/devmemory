@@ -10,7 +10,11 @@ dependencies = [
     "asyncpg",
     "alembic",
     "pydantic-settings",
+    "sentry-sdk[fastapi]",
 ]
+
+[project.scripts]
+devmem = "cli.main:main"
 
 [tool.setuptools.packages.find]
 include = ["app*", "worker*", "ml*", "agent*", "evals*", "cli*"]
