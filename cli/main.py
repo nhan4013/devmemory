@@ -135,6 +135,20 @@ async def search(query: str, n: int) -> None:
         print(f"   {snippet}\n")
 
 
+async def hybrid(query: str, n: int) -> None:
+    from app.search import hybrid_search  # lazy: pulls the embedding model
+
+    results = await hybrid_search(query, n)
+    if not results:
+        print("no results")
+        return
+    for i, r in enumerate(results, 1):
+        snippet = " ".join(r["content"].split())[:200]
+        print(f"{i}. [{r['chunk_type']}] {r['title']}  (matched: {r['matched']})")
+        print(f"   {r['raw_uri']}")
+        print(f"   {snippet}\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="devmem")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -145,10 +159,15 @@ def main() -> None:
     p_search = sub.add_parser("search", help="full-text search")
     p_search.add_argument("query")
     p_search.add_argument("-n", type=int, default=10, help="max results (default 10)")
+    p_search.add_argument(
+        "--hybrid", action="store_true", help="vector + FTS fused with RRF (loads bge-m3, slower)"
+    )
 
     args = parser.parse_args()
     if args.cmd == "ingest":
         asyncio.run(ingest(args.path.resolve()))
+    elif args.hybrid:
+        asyncio.run(hybrid(args.query, args.n))
     else:
         asyncio.run(search(args.query, args.n))
 

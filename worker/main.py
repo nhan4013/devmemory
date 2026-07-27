@@ -1,5 +1,6 @@
 """Ingestion worker: polls the Postgres job queue (FOR UPDATE SKIP LOCKED) and drives
-documents through the state machine: pending -> parsing -> chunking -> ready | failed.
+documents through the state machine:
+pending -> parsing -> chunking -> embedding -> ready | failed.
 
 Run: python -m worker.main [--drain]
   --drain: process until queue is empty, then exit (default: poll forever).
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import SessionLocal
 from app.models import Chunk
 from app.settings import settings
+from app.vectorstore import delete_document_points, ensure_collection, get_client, upsert_chunks
 from worker.parsers import parse_commit, parse_markdown
 
 CLAIM_SQL = text("""
@@ -76,8 +78,25 @@ async def _process_document(session: AsyncSession, doc_id: int) -> int:
 
     # retry-safe: wipe any chunks from a previous partial attempt
     await session.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": doc_id})
-    for ordinal, c in enumerate(chunks):
-        session.add(Chunk(document_id=doc_id, ordinal=ordinal, **c))
+    rows = [Chunk(document_id=doc_id, ordinal=ordinal, **c) for ordinal, c in enumerate(chunks)]
+    session.add_all(rows)
+    await session.commit()
+
+    await _set_doc_status(session, doc_id, "embedding")
+    sentry_sdk.set_tag("stage", "embedding")
+    from ml.embedder import embed  # lazy: ~2.3 GB model, load only when there is work
+
+    vectors = await asyncio.to_thread(embed, [r.content for r in rows])
+    client = get_client()
+    ensure_collection(client)
+    delete_document_points(client, doc_id)  # retry-safe, mirrors the chunk wipe above
+    upsert_chunks(
+        client,
+        [
+            (str(r.id), vec, {"document_id": doc_id, "chunk_type": r.chunk_type})
+            for r, vec in zip(rows, vectors, strict=True)
+        ],
+    )
 
     await session.execute(
         text("UPDATE documents SET status = 'ready' WHERE id = :id"), {"id": doc_id}
