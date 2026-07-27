@@ -24,8 +24,7 @@ def upsert_chunks(client: QdrantClient, points: list[tuple[str, list[float], dic
     client.upsert(
         COLLECTION,
         points=[
-            models.PointStruct(id=pid, vector=vec, payload=payload)
-            for pid, vec, payload in points
+            models.PointStruct(id=pid, vector=vec, payload=payload) for pid, vec, payload in points
         ],
     )
 

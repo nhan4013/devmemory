@@ -63,9 +63,7 @@ def _load_raw(raw_uri: str) -> tuple[str, str]:
 
 async def _process_document(session: AsyncSession, doc_id: int) -> int:
     row = (
-        await session.execute(
-            text("SELECT raw_uri FROM documents WHERE id = :id"), {"id": doc_id}
-        )
+        await session.execute(text("SELECT raw_uri FROM documents WHERE id = :id"), {"id": doc_id})
     ).one()
 
     await _set_doc_status(session, doc_id, "parsing")
