@@ -1,0 +1,27 @@
+[project]
+name = "devmemory"
+version = "0.1.0"
+description = "Personal developer memory: hybrid RAG over notes, code, and stack traces"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg",
+    "alembic",
+    "pydantic-settings",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*", "worker*", "ml*", "agent*", "evals*", "cli*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
