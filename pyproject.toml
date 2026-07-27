@@ -11,6 +11,8 @@ dependencies = [
     "alembic",
     "pydantic-settings",
     "sentry-sdk[fastapi]",
+    "sentence-transformers",
+    "qdrant-client",
 ]
 
 [project.scripts]
