@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Computed, DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import BigInteger, Computed, DateTime, Float, ForeignKey, Integer, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -44,6 +44,19 @@ class Chunk(Base):
     token_count: Mapped[int | None] = mapped_column(Integer)
     chunk_type: Mapped[str] = mapped_column(Text)  # code | md | diff | trace | chat
     meta: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class QueryLog(Base):
+    __tablename__ = "query_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    trace_id: Mapped[str] = mapped_column(Text)
+    query: Mapped[str] = mapped_column(Text)
+    stage_latencies: Mapped[dict | None] = mapped_column(JSONB)  # per-stage ms
+    tokens_in: Mapped[int | None] = mapped_column(Integer)
+    tokens_out: Mapped[int | None] = mapped_column(Integer)
+    cost: Mapped[float | None] = mapped_column(Float)  # USD estimate
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Job(Base):

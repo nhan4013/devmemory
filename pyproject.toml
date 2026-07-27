@@ -12,6 +12,8 @@ dependencies = [
     "pydantic-settings",
     "sentry-sdk[fastapi]",
     "qdrant-client",
+    "openai",
+    "sse-starlette",
 ]
 
 [project.optional-dependencies]
