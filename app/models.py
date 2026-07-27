@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import BigInteger, Computed, DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -38,8 +38,9 @@ class Chunk(Base):
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"))
     ordinal: Mapped[int] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
-    # content_tsv: generated column, created in migration (SQLAlchemy can't declare GENERATED tsvector cleanly)
-    content_tsv = mapped_column(TSVECTOR, nullable=True)
+    content_tsv = mapped_column(
+        TSVECTOR, Computed("to_tsvector('english', content)", persisted=True)
+    )
     token_count: Mapped[int | None] = mapped_column(Integer)
     chunk_type: Mapped[str] = mapped_column(Text)  # code | md | diff | trace | chat
     meta: Mapped[dict | None] = mapped_column(JSONB)
