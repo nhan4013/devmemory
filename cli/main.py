@@ -147,6 +147,28 @@ async def hybrid(query: str, n: int) -> None:
         print(f"   {snippet}\n")
 
 
+async def ask(query: str) -> None:
+    from app.pipeline import answer  # lazy: pulls embedding + reranker models
+
+    sources = []
+    async for event in answer(query):
+        if event["type"] == "meta":
+            sources = event["sources"]
+        elif event["type"] == "token":
+            print(event["text"], end="", flush=True)
+        elif event["type"] == "done":
+            print("\n\nSources:")
+            for s in sources:
+                print(f"  [{s['n']}] [{s['chunk_type']}] {s['title']}  {s['raw_uri']}")
+            lat = event["latencies"]
+            print(
+                f"\ntrace {event['trace_id']} | retrieve {lat['retrieve_ms']}ms"
+                f" | rerank {lat['rerank_ms']}ms | generate {lat['generate_ms']}ms"
+                f" | {event['tokens_in']}→{event['tokens_out']} tok"
+                f" | ~${event['cost_usd']}"
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="devmem")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -161,9 +183,14 @@ def main() -> None:
         "--hybrid", action="store_true", help="vector + FTS fused with RRF (loads bge-m3, slower)"
     )
 
+    p_ask = sub.add_parser("ask", help="RAG answer with citations (retrieve + rerank + LLM)")
+    p_ask.add_argument("query")
+
     args = parser.parse_args()
     if args.cmd == "ingest":
         asyncio.run(ingest(args.path.resolve()))
+    elif args.cmd == "ask":
+        asyncio.run(ask(args.query))
     elif args.hybrid:
         asyncio.run(hybrid(args.query, args.n))
     else:
