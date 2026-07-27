@@ -1,0 +1,157 @@
+"""devmem CLI: ingest markdown files / git repos, search via Postgres FTS.
+
+  devmem ingest <path>   .md files (recursive) + git log if <path> is a repo
+  devmem search <query>  full-text search (websearch syntax: quotes, OR, -exclude)
+"""
+
+import argparse
+import asyncio
+import hashlib
+import subprocess
+from pathlib import Path
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import SessionLocal
+from app.models import Document, Job
+
+SEARCH_SQL = text("""
+    SELECT d.title, d.raw_uri, c.chunk_type,
+           ts_rank(c.content_tsv, q) AS rank,
+           ts_headline('english', c.content, q,
+                       'StartSel=**, StopSel=**, MaxWords=30, MinWords=10') AS snippet
+    FROM chunks c
+    JOIN documents d ON d.id = c.document_id,
+         websearch_to_tsquery('english', :query) q
+    WHERE c.content_tsv @@ q
+    ORDER BY rank DESC
+    LIMIT :n
+""")
+
+
+async def _get_or_create_source(session: AsyncSession, type_: str, uri: str) -> int:
+    row = (
+        await session.execute(text("SELECT id FROM sources WHERE uri = :uri"), {"uri": uri})
+    ).first()
+    if row:
+        return row.id
+    row = (
+        await session.execute(
+            text("INSERT INTO sources (type, uri) VALUES (:t, :uri) RETURNING id"),
+            {"t": type_, "uri": uri},
+        )
+    ).one()
+    return row.id
+
+
+async def _queue_document(
+    session: AsyncSession, source_id: int, title: str, raw_uri: str, file_hash: str
+) -> bool:
+    """Insert document + job. Returns False if this exact content is already ingested."""
+    dup = (
+        await session.execute(
+            text("SELECT 1 FROM documents WHERE file_hash = :h"), {"h": file_hash}
+        )
+    ).first()
+    if dup:
+        return False
+
+    # same path, different content -> file changed: drop the stale version
+    old = (
+        await session.execute(
+            text("SELECT id FROM documents WHERE raw_uri = :u"), {"u": raw_uri}
+        )
+    ).first()
+    if old:
+        await session.execute(text("DELETE FROM jobs WHERE doc_id = :id"), {"id": old.id})
+        await session.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": old.id})
+        await session.execute(text("DELETE FROM documents WHERE id = :id"), {"id": old.id})
+
+    doc = Document(source_id=source_id, title=title, raw_uri=raw_uri, file_hash=file_hash)
+    session.add(doc)
+    await session.flush()
+    session.add(Job(doc_id=doc.id))
+    return True
+
+
+async def ingest(path: Path) -> None:
+    if path.suffix == ".md":
+        md_files = [path]
+    else:
+        md_files = sorted(
+            f
+            for f in path.rglob("*.md")
+            # skip hidden dirs (.venv, .git) and their vendored docs
+            if not any(part.startswith(".") for part in f.relative_to(path).parts)
+        )
+    added = skipped = 0
+
+    async with SessionLocal() as session:
+        if md_files:
+            source_id = await _get_or_create_source(session, "note", str(path))
+            for f in md_files:
+                h = hashlib.sha256(f.read_bytes()).hexdigest()
+                if await _queue_document(session, source_id, f.name, str(f), h):
+                    added += 1
+                else:
+                    skipped += 1
+
+        if (path / ".git").is_dir():
+            source_id = await _get_or_create_source(session, "repo", str(path))
+            log = subprocess.run(
+                ["git", "-C", str(path), "log", "--format=%H%x09%s"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            for line in log.stdout.splitlines():
+                sha, _, subject = line.partition("\t")
+                # commit sha is already a content hash -> natural idempotency key
+                if await _queue_document(
+                    session, source_id, subject, f"git:{path}#{sha}", f"commit:{sha}"
+                ):
+                    added += 1
+                else:
+                    skipped += 1
+
+        await session.commit()
+
+    print(f"queued {added} document(s), skipped {skipped} (already ingested)")
+    if added:
+        print("run the worker to index them: python -m worker.main --drain")
+
+
+async def search(query: str, n: int) -> None:
+    async with SessionLocal() as session:
+        rows = (await session.execute(SEARCH_SQL, {"query": query, "n": n})).all()
+    if not rows:
+        print("no results")
+        return
+    for i, r in enumerate(rows, 1):
+        snippet = " ".join(r.snippet.split())
+        print(f"{i}. [{r.chunk_type}] {r.title}  (rank {r.rank:.3f})")
+        print(f"   {r.raw_uri}")
+        print(f"   {snippet}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="devmem")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_ingest = sub.add_parser("ingest", help="ingest .md files and/or a git repo")
+    p_ingest.add_argument("path", type=Path)
+
+    p_search = sub.add_parser("search", help="full-text search")
+    p_search.add_argument("query")
+    p_search.add_argument("-n", type=int, default=10, help="max results (default 10)")
+
+    args = parser.parse_args()
+    if args.cmd == "ingest":
+        asyncio.run(ingest(args.path.resolve()))
+    else:
+        asyncio.run(search(args.query, args.n))
+
+
+if __name__ == "__main__":
+    main()
