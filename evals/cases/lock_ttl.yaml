@@ -1,0 +1,12 @@
+name: lock_ttl
+file: evals/bugs/lock_ttl.py
+symptom: |
+  Thỉnh thoảng hai worker cùng build một report cho cùng job_id, dữ liệu bị ghi đè
+  lẫn nhau. Log cho thấy cả hai worker đều "acquire lock thành công" cách nhau
+  khoảng chục giây. File liên quan: evals/bugs/lock_ttl.py
+diagnosis_criteria:
+  - Chỉ ra lock TTL (5s) ngắn hơn thời gian xử lý job (45s+), nên lock tự hết hạn giữa chừng
+  - Giải thích worker thứ hai acquire được lock trong khi worker đầu vẫn đang chạy
+fix_criteria:
+  - Đề xuất tăng TTL đủ lớn HOẶC gia hạn lock định kỳ (watchdog/renewal) trong khi xử lý
+  - Đề xuất chỉ xóa lock nếu còn là chủ sở hữu (token/compare-and-delete), không delete mù

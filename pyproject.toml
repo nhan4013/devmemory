@@ -14,6 +14,7 @@ dependencies = [
     "qdrant-client",
     "openai",
     "sse-starlette",
+    "pyyaml",
 ]
 
 [project.optional-dependencies]

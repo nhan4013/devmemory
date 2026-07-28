@@ -1,0 +1,11 @@
+name: blocking_sleep
+file: evals/bugs/blocking_sleep.py
+symptom: |
+  Khi webhook bên thứ ba chậm hoặc lỗi, toàn bộ API server "đứng hình" vài giây —
+  các request khác không được phục vụ dù server còn tài nguyên.
+  File liên quan: evals/bugs/blocking_sleep.py
+diagnosis_criteria:
+  - Chỉ ra time.sleep() là blocking call trong async function, chặn cả event loop
+  - Giải thích vì event loop bị chặn nên mọi request đồng thời khác đều bị đứng
+fix_criteria:
+  - Đề xuất thay time.sleep bằng await asyncio.sleep

@@ -15,6 +15,25 @@ jobs:
           python-version: "3.12"
       # no ".[ml]" extra: tests are pure functions, torch not needed in CI
       - run: uv pip install --system -e . pytest ruff
-      - run: ruff check app worker cli ml tests
-      - run: ruff format --check app worker cli ml tests
+      - run: ruff check app worker cli ml tests evals agent
+      - run: ruff format --check app worker cli ml tests evals agent
       - run: pytest tests/ -q
+
+  evals:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Eval regression gate (agent diagnosis quality)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          if [ -z "$LLM_API_KEY" ]; then
+            echo "LLM_API_KEY secret not set — skipping evals"
+            exit 0
+          fi
+          uv pip install --system -e .
+          python -m evals.run --models claude-haiku-4-5-20251001 --threshold 0.5
