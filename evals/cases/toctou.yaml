@@ -1,0 +1,11 @@
+name: toctou
+file: evals/bugs/toctou.py
+symptom: |
+  Khách hàng rút tiền hai lần gần như đồng thời và số dư bị âm dù code đã kiểm tra
+  balance trước khi trừ. File liên quan: evals/bugs/toctou.py
+diagnosis_criteria:
+  - Nhận diện đây là race condition kiểu TOCTOU (time-of-check to time-of-use) giữa SELECT balance và UPDATE
+  - Giải thích hai request song song cùng đọc balance cũ trước khi request kia UPDATE
+fix_criteria:
+  - Đề xuất kiểm tra và trừ nguyên tử trong một câu lệnh (UPDATE ... WHERE balance >= amount) hoặc SELECT FOR UPDATE / khóa row
+  - Fix phải loại bỏ khoảng hở giữa check và use (không chỉ thêm try/except hay retry)

@@ -201,6 +201,46 @@ async def triage_cmd(trace_text: str) -> None:
             )
 
 
+async def agent_cmd(task: str) -> None:
+    from agent.react import run_agent
+
+    result = await run_agent(task)
+    print(f"\n[{result.steps} steps, {result.tokens_in}->{result.tokens_out} tok]")
+    print(f"\n--- diagnosis ---\n{result.diagnosis}")
+    print(f"\n--- proposed fix ---\n{result.fix}")
+
+    if not result.finished:
+        return
+    # human-in-the-loop: nothing is written until the developer confirms
+    if input("\nLưu diagnosis + fix vào resolutions? [y/N] ").strip().lower() != "y":
+        print("không lưu.")
+        return
+
+    from app.models import Error, Resolution
+    from ml.traces import normalize_trace
+
+    norm = normalize_trace(task)
+    async with SessionLocal() as session:
+        err = Error(
+            raw_trace=task,
+            normalized_trace=norm["normalized"],
+            exception_type=norm["exception_type"],
+            top_frame=norm["top_frame"],
+        )
+        session.add(err)
+        await session.flush()
+        session.add(
+            Resolution(
+                error_id=err.id,
+                diagnosis=result.diagnosis,
+                fix_text=result.fix,
+                confirmed_by_human=True,
+            )
+        )
+        await session.commit()
+        print(f"đã lưu resolution cho error {str(err.id)[:8]}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="devmem")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -221,6 +261,11 @@ def main() -> None:
     p_triage = sub.add_parser("triage", help="diagnose a stack trace (file path, or - for stdin)")
     p_triage.add_argument("trace", help="path to a file containing the trace, or - for stdin")
 
+    p_agent = sub.add_parser("agent", help="ReAct debugging agent with tools + human-in-the-loop")
+    p_agent.add_argument(
+        "task", help="path to a file with the trace/bug description, or - for stdin"
+    )
+
     args = parser.parse_args()
     if args.cmd == "ingest":
         asyncio.run(ingest(args.path.resolve()))
@@ -229,6 +274,9 @@ def main() -> None:
     elif args.cmd == "triage":
         text_ = sys.stdin.read() if args.trace == "-" else Path(args.trace).read_text()
         asyncio.run(triage_cmd(text_))
+    elif args.cmd == "agent":
+        text_ = sys.stdin.read() if args.task == "-" else Path(args.task).read_text()
+        asyncio.run(agent_cmd(text_))
     elif args.hybrid:
         asyncio.run(hybrid(args.query, args.n))
     else:

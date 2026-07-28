@@ -1,0 +1,11 @@
+name: frozen_default
+file: evals/bugs/frozen_default.py
+symptom: |
+  Mọi event ghi trong cùng một tiến trình đều có timestamp giống hệt nhau — đúng bằng
+  thời điểm process khởi động — dù event xảy ra cách nhau hàng giờ.
+  File liên quan: evals/bugs/frozen_default.py
+diagnosis_criteria:
+  - Chỉ ra default argument ts=datetime.utcnow() chỉ được evaluate MỘT lần lúc define function
+  - Giải thích vì vậy mọi lời gọi không truyền ts đều dùng chung timestamp lúc import
+fix_criteria:
+  - Đề xuất ts=None làm default và gán datetime.utcnow() bên trong thân hàm
