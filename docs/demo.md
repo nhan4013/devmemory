@@ -41,6 +41,10 @@ devmem search "combine multiple ranked lists" --hybrid # vector finds the RRF se
 
 > Full-text finds nothing — the notes never use that phrasing. Vector search finds it by meaning. The reverse is also true: for an error code or a variable name, lexical wins. That's why both run, concurrently, fused by rank with RRF — which needs no score normalization because it only uses positions.
 
+Then show `reports/retrieval.md` so it isn't just this one query:
+
+> 28 questions with known answers. Keyword-only gets recall@5 0.43 and misses **all nine** questions phrased in words the corpus doesn't use. Adding the reranker takes it to 0.96. And an honest one: merging the two searches doesn't improve coverage — both sit at 0.89 — it improves *ordering*, and it wins on questions where the wording is verbatim. I had claimed more than that before I measured it.
+
 Then the full pipeline:
 
 ```bash
@@ -101,6 +105,6 @@ Open `reports/evals.md`.
 |---|---|
 | Why not pgvector? | Would have been reasonable at this size — ADR 0002 records the trade honestly. Two stores means managing a seam; the chunk UUID as point id plus Postgres-as-truth is how I manage it. |
 | Retrieval failure or generation failure? | `query_logs` separates them: the sources are logged per trace, so I can see whether the right chunk was retrieved and then ignored. |
-| Why k=60? | Cormack et al.'s constant and the common default, but the notes say tune it — some benchmarks favour 30. It's a config value, not a literal. |
-| Is 5 s rerank acceptable? | No. It's CPU-bound, measured at 647 ms/pair. GPU or a hosted rerank API fixes it without touching the pipeline — ADR 0003. |
+| Why k=60? | It's Cormack et al.'s constant, and I measured whether it matters here: recall is identical for k from 1 to 100 and MRR moves by 0.024, best at k=1. So it's nearly inert on this corpus — I kept the default and wrote down the measurement instead of tuning noise. |
+| Is 5 s rerank acceptable? | It's the price of the biggest quality win I have: recall@5 0.89 to 0.96, and it fixes fusion's regression on code questions. Still CPU-bound at 647 ms/pair, so a GPU or hosted rerank API removes the cost without touching the pipeline — ADR 0003. |
 | Why does the fix pass rate lag diagnosis? | That's the finding, not a defect in the harness — understanding a bug and repairing it are different capabilities, which is exactly why they're scored apart. |

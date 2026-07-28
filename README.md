@@ -101,7 +101,7 @@ Two things happen. **When you add material**, DevMemory splits it into readable 
 
 **When you ask a question**, it searches both ways at the same time — meaning and keywords — merges the two result lists, has a second, more careful model re-read the top candidates and re-rank them, and hands the best five to an LLM to write the answer. The answer cites its sources so you can verify it.
 
-Why both kinds of search? They fail in opposite ways. Meaning-based search finds "the paragraph that's about this" but is bad at exact strings like `ERR_CONN_REFUSED`. Keyword search is the reverse. Running both and merging covers each one's blind spot.
+Why both kinds of search? They fail in opposite ways. Meaning-based search finds "the paragraph that's about this" but is weaker on exact strings like `ERR_CONN_REFUSED`; keyword search is the reverse. Measured, the benefit of running both turned out to be **better ordering rather than broader coverage** — see [Results](#-results), where that expectation is corrected with numbers.
 
 ### Adding material
 
@@ -151,10 +151,29 @@ The trick is stripping out everything that differs between two occurrences of *t
 
 ## 📊 Results
 
-Measured on this repository's own content: **38 documents → 182 pieces** (92 from code, 70 from commits, 20 from notes).
+Measured on this repository's own content: **79 documents → 396 pieces** (176 from code, 139 from commits, 81 from notes).
+
+### Does the search actually work?
+
+28 hand-written questions with a known correct answer, every configuration answering the same set. A question counts as answered when the retrieved text contains the expected content.
+
+| config | recall@1 | recall@5 | MRR |
+|---|---|---|---|
+| keyword only | 0.32 | 0.43 | 0.374 |
+| meaning only | 0.46 | 0.89 | 0.635 |
+| both, merged | 0.54 | 0.89 | 0.683 |
+| **both + re-ranking** | 0.54 | **0.96** | **0.702** |
+
+Three things this measurement changed, including two that went against expectation:
+
+- **Keyword search alone is not viable** — and the failure is total, not partial: on the 9 questions phrased in words the corpus never uses, it found the answer **0 times out of 9**.
+- **Merging the two searches does *not* improve coverage.** Both "meaning only" and "both, merged" sit at 0.89. Merging improves *ordering* — the right answer moves up (recall@1 0.46 → 0.54) — and it clearly wins on questions where the wording is in the corpus verbatim (1.00 vs 0.83 for either search alone). The earlier claim that merging finds more was based on two hand-picked queries; it doesn't hold.
+- **Re-ranking is the single biggest win**, and it earns its cost: 0.89 → 0.96, and it repairs a regression merging introduced on code questions (0.71 → 1.00).
+
+The classic RRF constant `k=60` turned out to be **nearly irrelevant here**: recall is identical for every value from 1 to 100, and MRR varies by 0.024 — with the best value being `k=1`, the opposite of the usual argument for 60. With 28 questions that difference isn't significant, so the default stays; the point is that it was measured rather than assumed. → [full report](reports/retrieval.md)
 
 **Speed** (warm, CPU only): search **155 ms** → re-ranking **~5 s** → writing the answer **~12 s**.
-Re-ranking is the slow part and it's CPU-bound. Measuring it properly took it from 210 s down to 5 s; a GPU would remove the rest. See [ADR 0003](docs/adr/0003-rerank-budget.md).
+Re-ranking is the slow part and it's CPU-bound. Measuring it properly took it from 210 s down to 5 s; a GPU would remove the rest — and the table above is why it's worth paying for. See [ADR 0003](docs/adr/0003-rerank-budget.md).
 
 **Error grouping** — 144 errors (this project's own plus a public dataset): found **7 groups**, quality score **DBCV 0.79**, 13% left as noise. The groups matched the public dataset's own labels almost exactly, without ever being shown them. The classifier that routes new errors scores **F1 0.82**. → [full report with charts](reports/metrics.md)
 
@@ -201,6 +220,7 @@ Each one records what was gained, what was given up, and when it stops being the
 
 ```bash
 pytest tests/ -q               # unit tests
+python -m evals.retrieval      # measure search quality on the golden set
 python -m evals.calibrate      # check the judge is trustworthy
 python -m evals.run            # grade the agent; fails if quality drops
 python -m ml.error_analysis    # regenerate the clustering report and charts

@@ -1,0 +1,154 @@
+# Golden set for retrieval quality.
+#
+# An answer is judged correct when a retrieved chunk contains `must_contain`.
+# Chunk UUIDs are deliberately NOT used as the key: re-indexing a changed file
+# deletes its chunks and creates new UUIDs, so a UUID-keyed golden set silently
+# rots on the next commit. A distinctive substring survives re-indexing, and can
+# be checked by a human in a second.
+#
+# `kind` groups questions so a weakness shows up as a pattern rather than a
+# single bad row:
+#   lexical  — the wording is in the corpus verbatim; keyword search should win
+#   semantic — asked in words the corpus never uses; vector search should win
+#   code     — the answer is a function or class body
+#   decision — the answer is a recorded trade-off, not an implementation
+
+- id: skip-locked
+  kind: lexical
+  question: FOR UPDATE SKIP LOCKED job queue
+  must_contain: SKIP LOCKED
+
+- id: generated-tsvector
+  kind: lexical
+  question: content_tsv generated column
+  must_contain: content_tsv
+
+- id: rrf-constant
+  kind: lexical
+  question: RRF k constant 60
+  must_contain: rrf_k
+
+- id: partial-index-pending
+  kind: lexical
+  question: partial index on pending jobs
+  must_contain: state = 'pending'
+
+- id: bge-model-name
+  kind: lexical
+  question: bge-m3 embedding model name
+  must_contain: BAAI/bge-m3
+
+- id: reranker-max-length
+  kind: lexical
+  question: cross encoder max_length setting
+  must_contain: max_length=256
+
+- id: avoid-duplicate-work
+  kind: semantic
+  question: how do I stop two background processes from grabbing the same piece of work
+  must_contain: SKIP LOCKED
+
+- id: same-crash-twice
+  kind: semantic
+  question: recognising that a crash I already saw has come back again
+  must_contain: DUP_THRESHOLD
+
+- id: merge-two-result-lists
+  kind: semantic
+  question: combining several ranked result lists into one without normalising scores
+  must_contain: 1.0 / (k + rank)
+
+- id: keep-functions-whole
+  kind: semantic
+  question: splitting source files without cutting a function in half
+  must_contain: DEF_NODES
+
+- id: dont-reimport-unchanged
+  kind: semantic
+  question: avoid processing a file again when nothing about it changed
+  must_contain: file_hash
+
+- id: keep-credentials-out
+  kind: semantic
+  question: making sure private keys never end up in the search index
+  must_contain: DENY_NAMES
+
+- id: remember-conclusions
+  kind: semantic
+  question: carrying a conclusion from one debugging session into the next one
+  must_contain: confirmed_by_human
+
+- id: cost-per-request
+  kind: semantic
+  question: knowing what a single question cost me in tokens and money
+  must_contain: query_logs
+
+- id: two-searches-at-once
+  kind: semantic
+  question: running the keyword and meaning searches in parallel rather than one after the other
+  must_contain: asyncio.gather
+
+- id: rrf-fuse-fn
+  kind: code
+  question: rrf_fuse function
+  must_contain: def rrf_fuse
+
+- id: normalize-trace-fn
+  kind: code
+  question: normalize_trace function
+  must_contain: def normalize_trace
+
+- id: parse-python-fn
+  kind: code
+  question: parse_python tree-sitter chunker
+  must_contain: def parse_python
+
+- id: run-agent-fn
+  kind: code
+  question: run_agent ReAct loop
+  must_contain: def run_agent
+
+- id: claim-job-sql
+  kind: code
+  question: SQL that claims a job from the queue
+  must_contain: CLAIM_SQL
+
+- id: hybrid-search-fn
+  kind: code
+  question: hybrid_search function
+  must_contain: async def hybrid_search
+
+- id: install-hook-fn
+  kind: code
+  question: install_hook post-commit
+  must_contain: def install_hook
+
+- id: why-not-kafka
+  kind: decision
+  question: why is the job queue in Postgres instead of Kafka or Redis
+  must_contain: dual-write
+
+- id: why-two-stores
+  kind: decision
+  question: why keep vectors in Qdrant when pgvector would avoid a second service
+  must_contain: source of truth
+
+- id: rerank-budget-decision
+  kind: decision
+  question: why is the reranker limited instead of scoring every candidate
+  must_contain: "210"  # quoted: YAML would otherwise make this an int
+
+- id: judge-calibration-decision
+  kind: decision
+  question: why is the grading model itself tested before its scores are used
+  must_contain: calibration
+
+- id: commit-not-watcher
+  kind: decision
+  question: why index on commit instead of watching the filesystem
+  must_contain: watcher
+
+- id: no-agent-framework
+  kind: decision
+  question: why write the agent loop by hand instead of using a framework
+  must_contain: own the loop
