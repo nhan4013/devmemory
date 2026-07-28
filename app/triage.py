@@ -140,7 +140,13 @@ async def triage(raw_trace: str) -> AsyncIterator[dict]:
         ],
     }
 
+    from agent import lessons as lessons_mod
+
+    lessons = await lessons_mod.active()
+
     blocks = ["## Stack trace\n" + raw_trace.strip()]
+    if lessons:
+        blocks.insert(0, lessons_mod.as_prompt_block(lessons))
     if similar:
         blocks.append(
             "## Similar past errors\n"
@@ -179,8 +185,16 @@ async def triage(raw_trace: str) -> AsyncIterator[dict]:
         await llm.close()
     latencies["generate_ms"] = int((time.perf_counter() - t0) * 1000)
 
+    await lessons_mod.mark_used([item["id"] for item in lessons])
+
     async with SessionLocal() as session:
         session.add(Resolution(error_id=uuid.UUID(error_id), diagnosis="".join(diagnosis_parts)))
         await session.commit()
 
-    yield {"type": "done", "trace_id": trace_id, "error_id": error_id, "latencies": latencies}
+    yield {
+        "type": "done",
+        "trace_id": trace_id,
+        "error_id": error_id,
+        "latencies": latencies,
+        "lessons_applied": len(lessons),
+    }

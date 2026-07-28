@@ -33,6 +33,8 @@ Finding any of it again means grepping across notes, scrolling git log, and sear
 | 💬 **Answers with sources** | Every answer is streamed live and numbered `[1]`, `[2]` back to the exact file it came from, so you can check it. |
 | 🐛 **Crash-log triage** | Paste a stack trace. It tells you whether you've hit this bug before, how many times, what you concluded last time — and proposes a diagnosis. |
 | 🧩 **Understands code as code** | A Python file is split by function and class, not chopped every 500 characters — so a retrieved snippet is always something complete you can read. |
+| 🔄 **Keeps up with the repo on its own** | One `devmem init` and every future commit is indexed automatically. You never write a note or run an import — your commits *are* the input. |
+| 🎓 **Remembers conclusions, not just text** | After a debugging session it proposes a durable rule ("a lock TTL must outlast the job, and unlock must check ownership"). You approve it, and it informs every later answer. |
 | 📊 **Groups your errors automatically** | Clusters past errors into families without being told what the families are, then routes new ones into the right family. |
 | 📈 **Measures itself** | Every request records how long each stage took, how many tokens it used, and what it cost. Nothing is guessed. |
 
@@ -54,26 +56,39 @@ cp .env.example .env
 alembic upgrade head
 ```
 
-Then feed it your material and ask it something:
+Now point it at a project. **One command, then it keeps itself up to date:**
 
 ```bash
-devmem ingest ~/notes             # markdown notes, Python files, and git history
-python -m worker.main --drain     # process everything that was just added
+cd ~/my-project
+devmem init                       # indexes the repo and installs a post-commit hook
+```
 
+From then on every commit is indexed automatically — you never run an import command again. Ask it something:
+
+```bash
+python -m worker.main --drain     # process the queue (run it once, or leave it polling)
 devmem ask "why did I pick k=60?"
 ```
 
 > **First run is slow.** The language models download once (~2.5 GB) and load into memory on first use. After that it's fast.
 
-### The five commands
+### Why a commit, and not every file save?
+
+Indexing on every save means re-reading half-written code hundreds of times a day — expensive, and it fills the index with broken intermediate states. A commit is you saying *"this state means something"*. So DevMemory listens for commits: cheaper, and better material. Trade-off: work isn't searchable until you commit it.
+
+**Your secrets stay out.** In a git repo only *tracked* files are considered, so anything in `.gitignore` is invisible by construction. On top of that, files whose name or content looks like a credential are refused even if committed.
+
+### The commands
 
 ```bash
-devmem ingest <path>                 # add notes / code / git history
+devmem init                          # set up a repo: index it + auto-index every future commit
+devmem sync                          # index what changed (what the hook runs for you)
 devmem search "exact words"          # fast keyword search, no AI needed
 devmem search "a vague idea" --hybrid   # meaning-based + keyword search combined
 devmem ask "a question"              # full answer with sources
 devmem triage crash.log              # diagnose a stack trace
-devmem agent bug-report.txt          # let an agent investigate, then approve or reject its fix
+devmem agent bug-report.txt          # agent investigates, then you approve or reject
+devmem lessons list                  # what it has learned and how often each was used
 ```
 
 There's also an HTTP API — `uvicorn app.main:app` then `GET /query?q=...` streams the same answers.
@@ -92,7 +107,7 @@ Why both kinds of search? They fail in opposite ways. Meaning-based search finds
 
 ```mermaid
 flowchart TD
-    CLI["devmem ingest"] -->|"one transaction"| PG[("PostgreSQL<br/>documents + job queue")]
+    CLI["devmem init / sync<br/>(a git hook, after a commit)"] -->|"one transaction"| PG[("PostgreSQL<br/>documents + job queue")]
     PG -->|"workers claim jobs<br/>without blocking each other"| W[Worker]
     W --> SM{"what kind of file?"}
     SM -->|"note"| MD["split by heading<br/>(code blocks kept whole)"]
@@ -103,7 +118,7 @@ flowchart TD
     EMB --> QD[("Qdrant<br/>vector database")]
 ```
 
-The document and its "please process this" job are saved together in one database transaction, so a file can never end up saved-but-never-indexed. Adding the same file twice is free — it's recognised by content hash and skipped.
+The document and its "please process this" job are saved together in one database transaction, so a file can never end up saved-but-never-indexed. Re-indexing the same content is free — it's recognised by content hash and skipped — and after the first run only what the commit touched is looked at.
 
 ### Answering a question
 
@@ -180,6 +195,7 @@ Each one records what was gained, what was given up, and when it stops being the
 | [0003](docs/adr/0003-rerank-budget.md) | Making re-ranking fit a CPU budget: 210 s → 5 s |
 | [0004](docs/adr/0004-plain-react-loop.md) | A hand-written agent loop instead of a framework |
 | [0005](docs/adr/0005-judge-calibration.md) | Don't trust an AI judge until you've tested the judge |
+| [0006](docs/adr/0006-commit-driven-learning.md) | A commit is the learning signal, not a file save — and indexing isn't learning |
 
 ## 🧪 Development
 
@@ -195,10 +211,11 @@ CI runs linting, formatting and tests on every pull request. If an `LLM_API_KEY`
 ## 📁 Layout
 
 ```
+cli/       the devmem commands, including init and incremental sync
 app/       API, retrieval, answer pipeline, crash triage
-worker/    ingestion worker and the file-type-specific splitters
+worker/    ingestion worker, file-type splitters, and what is safe to index
 ml/        embeddings, re-ranker, trace normalisation, error clustering
-agent/     the ReAct agent loop
+agent/     the ReAct agent loop and the lessons it learns
 evals/     planted bugs, test cases, grading harness
 docs/      design decisions, demo script
 reports/   generated metrics and charts

@@ -201,10 +201,42 @@ async def triage_cmd(trace_text: str) -> None:
             )
 
 
+def confirmed(question: str) -> bool:
+    """Yes/no prompt that treats a closed stdin as "no".
+
+    The human-in-the-loop gate must fail closed: piped or scripted input means
+    nobody is there to approve, so nothing gets written.
+    """
+    try:
+        return input(f"\n{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        print("\n(stdin không phải terminal — bỏ qua, không ghi gì)")
+        return False
+
+
+async def lessons_cmd(action: str, lesson_text: str | None) -> None:
+    from agent import lessons as lessons_mod
+
+    if action == "list":
+        items = await lessons_mod.active(limit=50)
+        if not items:
+            print("no lessons yet — they come from `devmem agent` or `devmem lessons add`")
+            return
+        for item in items:
+            print(f"  {item['id'][:8]}  (used {item['times_used']}x)  {item['text']}")
+    elif action == "add":
+        if not lesson_text:
+            print("nothing to add")
+            return
+        print(f"saved lesson {(await lessons_mod.save(lesson_text))[:8]}")
+
+
 async def agent_cmd(task: str) -> None:
     from agent.react import run_agent
 
     result = await run_agent(task)
+    if result.lessons_applied:
+        print(f"\napplied {len(result.lessons_applied)} previously-learned lesson(s)")
     print(f"\n[{result.steps} steps, {result.tokens_in}->{result.tokens_out} tok]")
     print(f"\n--- diagnosis ---\n{result.diagnosis}")
     print(f"\n--- proposed fix ---\n{result.fix}")
@@ -212,7 +244,7 @@ async def agent_cmd(task: str) -> None:
     if not result.finished:
         return
     # human-in-the-loop: nothing is written until the developer confirms
-    if input("\nLưu diagnosis + fix vào resolutions? [y/N] ").strip().lower() != "y":
+    if not confirmed("Lưu diagnosis + fix vào resolutions?"):
         print("không lưu.")
         return
 
@@ -238,14 +270,48 @@ async def agent_cmd(task: str) -> None:
             )
         )
         await session.commit()
-        print(f"đã lưu resolution cho error {str(err.id)[:8]}")
+        error_id = str(err.id)
+        print(f"đã lưu resolution cho error {error_id[:8]}")
+
+    # the learning step: distil a durable rule, but only store it if confirmed
+    from agent import lessons as lessons_mod
+
+    proposed = await lessons_mod.propose(result.diagnosis, result.fix)
+    if not proposed:
+        print("(không rút ra bài học nào tổng quát từ ca này)")
+        return
+    print(f"\n--- bài học đề xuất ---\n{proposed}")
+    if not confirmed("Ghi nhớ bài học này cho các lần sau?"):
+        print("bỏ qua bài học.")
+        return
+    lesson_id = await lessons_mod.save(proposed, error_id=error_id)
+    print(f"đã ghi nhớ lesson {lesson_id[:8]} — sẽ được dùng trong các câu trả lời sau")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="devmem")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_ingest = sub.add_parser("ingest", help="ingest .md files and/or a git repo")
+    p_init = sub.add_parser("init", help="set this repo up for automatic indexing (one command)")
+    p_init.add_argument("path", type=Path, nargs="?", default=Path("."))
+    p_init.add_argument(
+        "--allow-shared-hooks",
+        action="store_true",
+        help="install the hook even if git's hooks dir is shared across all repos",
+    )
+
+    p_sync = sub.add_parser("sync", help="index whatever changed (what the git hook runs)")
+    p_sync.add_argument("path", type=Path, nargs="?", default=Path("."))
+    p_sync.add_argument(
+        "--full", action="store_true", help="rescan everything, ignoring sync state"
+    )
+    p_sync.add_argument("--quiet", action="store_true", help="no output (used by the git hook)")
+
+    p_lessons = sub.add_parser("lessons", help="show or add durable lessons")
+    p_lessons.add_argument("action", choices=["list", "add"])
+    p_lessons.add_argument("text", nargs="?", help="the lesson, when adding")
+
+    p_ingest = sub.add_parser("ingest", help="one-off ingest of .md/.py files and git history")
     p_ingest.add_argument("path", type=Path)
 
     p_search = sub.add_parser("search", help="full-text search")
@@ -267,7 +333,17 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    if args.cmd == "ingest":
+    if args.cmd == "init":
+        from cli.repo import init
+
+        asyncio.run(init(args.path, allow_shared_hooks=args.allow_shared_hooks))
+    elif args.cmd == "sync":
+        from cli.repo import sync_cmd
+
+        sync_cmd(args.path, full=args.full, quiet=args.quiet)
+    elif args.cmd == "lessons":
+        asyncio.run(lessons_cmd(args.action, args.text))
+    elif args.cmd == "ingest":
         asyncio.run(ingest(args.path.resolve()))
     elif args.cmd == "ask":
         asyncio.run(ask(args.query))
