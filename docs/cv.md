@@ -7,6 +7,7 @@ Every number below is measured and reproducible from this repository — see `re
 > **DevMemory — hybrid retrieval and debugging agent over developer material** · Python, FastAPI, PostgreSQL, Qdrant, bge-m3
 >
 > - Built a production-style hybrid RAG pipeline over the three hardest developer data types — source code (tree-sitter AST chunking), markdown, and stack traces — with concurrent dense + lexical retrieval fused by Reciprocal Rank Fusion, then re-scored by a `bge-reranker-v2-m3` cross-encoder before generation with inline citations, streamed over SSE.
+> - Built a 28-question golden set to measure retrieval rather than assert it — recall@5 0.43 keyword-only, 0.89 dense, 0.96 with cross-encoder re-ranking — and reported the results that contradicted the original design story: rank fusion improves ordering but not coverage, and the canonical RRF constant is inert on this corpus.
 > - Engineered an idempotent ingestion worker on a Postgres-backed job queue (`FOR UPDATE SKIP LOCKED`, jobs enqueued in the same transaction as the data to eliminate dual-write drift), and instrumented per-request observability: trace id, per-stage latency, token counts and cost, persisted to `query_logs`.
 > - Implemented stack-trace normalization and similarity retrieval as a first-class feature: traces are stripped of line numbers, addresses and path prefixes so recurring bugs deduplicate instead of accumulating — verified at similarity 1.00 on the project's own recurring error.
 > - Shipped a classical-ML layer clustering 144 errors with HDBSCAN validated by **DBCV 0.79** (deliberately not silhouette, which assumes convex clusters), plus an XGBoost router at macro-F1 0.82 on inference-cheap features with SHAP explanations and imbalance-aware precision-recall reporting.
@@ -29,6 +30,7 @@ Every number below is measured and reproducible from this repository — see `re
 | Topic | What to point at |
 |---|---|
 | End-to-end RAG design | `app/pipeline.py`; README query diagram |
+| How do you know retrieval works? | `evals/golden_set.yaml`, `evals/retrieval.py`, `reports/retrieval.md` — per-config recall@k and MRR |
 | Dense vs sparse, why hybrid, RRF `k` | `app/search.py` (RRF written by hand); ADR 0002 |
 | Bi- vs cross-encoder, rerank budget | ADR 0003 — measured 647 ms/pair, 210 s → 5 s |
 | Chunking heterogeneous data | `worker/code_chunker.py`, `worker/parsers.py`, `ml/traces.py` |

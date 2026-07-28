@@ -15,3 +15,16 @@ def test_disjoint_lists_keep_rank_order():
 
 def test_empty():
     assert rrf_fuse([[], []], k=60) == []
+
+
+def test_k_controls_the_tradeoff_between_top_rank_and_consensus():
+    """Documents WHERE k matters: only at very small values.
+
+    A is rank 1 in one list; B is rank 3 in both. Small k rewards being top of a
+    single list, larger k rewards agreement — and the crossover sits between k=1
+    and k=2, which is why a sweep starting at 10 shows a flat line.
+    """
+    one, both = ["A", "x", "B"], ["y", "z", "B"]
+    assert rrf_fuse([one, both], k=1)[0] == "A"  # tie broken toward the rank-1 hit
+    assert rrf_fuse([one, both], k=2)[0] == "B"  # consensus already wins by k=2
+    assert rrf_fuse([one, both], k=60)[0] == "B"
