@@ -20,6 +20,8 @@ dependencies = [
 # heavy ML deps (torch ~2 GB) — needed by the worker's embedding stage and
 # --hybrid search, NOT by the API or unit tests. Install: uv pip install -e ".[ml]"
 ml = ["sentence-transformers"]
+# error clustering/routing analysis (ml/error_analysis.py)
+analysis = ["hdbscan", "xgboost", "shap", "scikit-learn", "pandas", "matplotlib"]
 
 [project.scripts]
 devmem = "cli.main:main"
