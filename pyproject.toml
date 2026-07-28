@@ -34,6 +34,9 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/test_traces.py" = ["E501"]  # realistic traceback fixture has long lines
+
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
