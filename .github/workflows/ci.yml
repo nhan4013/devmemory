@@ -13,8 +13,15 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      # no ".[ml]" extra: tests are pure functions, torch not needed in CI
-      - run: uv pip install --system -e . pytest ruff
+      # setup-uv points VIRTUAL_ENV at .venv but does not create it; without an
+      # explicit venv, uv falls back to the runner's system Python, which is
+      # externally managed (PEP 668) and rejects installs.
+      - run: uv venv
+      # no ".[ml]" / ".[analysis]" extras: tests are pure functions, torch not needed
+      - run: uv pip install -e . pytest ruff
+      # run the venv's binaries directly — `uv run` would re-sync the project and
+      # can drop pytest/ruff, which are tools rather than project dependencies
+      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: ruff check app worker cli ml tests evals agent
       - run: ruff format --check app worker cli ml tests evals agent
       - run: pytest tests/ -q
@@ -35,5 +42,7 @@ jobs:
             echo "LLM_API_KEY secret not set — skipping evals"
             exit 0
           fi
-          uv pip install --system -e .
-          python -m evals.run --models claude-haiku-4-5-20251001 --threshold 0.5
+          uv venv
+          uv pip install -e .
+          .venv/bin/python -m evals.calibrate
+          .venv/bin/python -m evals.run --models claude-haiku-4-5-20251001 --threshold 0.5
