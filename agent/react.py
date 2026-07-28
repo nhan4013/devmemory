@@ -1,5 +1,5 @@
 """Plain-Python ReAct loop — no framework, we own the loop (per Anthropic's
-"Building Effective Agents": a ~40-line while loop beats a framework for a
+"Building Effective Agents": a hand-written loop beats a framework for a
 single-purpose agent; switch to LangGraph only if durable checkpointing or
 complex branching becomes necessary).
 
