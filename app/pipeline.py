@@ -24,11 +24,12 @@ If the sources don't contain the answer, say so briefly. Answer in the user's la
 """
 
 
-def build_prompt(query: str, sources: list[dict]) -> str:
+def build_prompt(query: str, sources: list[dict], lessons_block: str = "") -> str:
     blocks = [
         f"[{i}] ({s['chunk_type']}) {s['title']}\n{s['content']}" for i, s in enumerate(sources, 1)
     ]
-    return "Sources:\n\n" + "\n\n---\n\n".join(blocks) + f"\n\nQuestion: {query}"
+    prefix = f"{lessons_block}\n" if lessons_block else ""
+    return prefix + "Sources:\n\n" + "\n\n---\n\n".join(blocks) + f"\n\nQuestion: {query}"
 
 
 async def answer(query: str, top_k: int = 5) -> AsyncIterator[dict]:
@@ -38,6 +39,10 @@ async def answer(query: str, top_k: int = 5) -> AsyncIterator[dict]:
     t0 = time.perf_counter()
     candidates = await hybrid_search(query, n=20, depth=20)
     latencies["retrieve_ms"] = int((time.perf_counter() - t0) * 1000)
+
+    from agent import lessons as lessons_mod
+
+    lessons = await lessons_mod.active()
 
     t0 = time.perf_counter()
     if candidates:
@@ -67,6 +72,7 @@ async def answer(query: str, top_k: int = 5) -> AsyncIterator[dict]:
             }
             for i, s in enumerate(sources, 1)
         ],
+        "lessons_applied": [item["text"] for item in lessons],
     }
 
     t0 = time.perf_counter()
@@ -79,7 +85,10 @@ async def answer(query: str, top_k: int = 5) -> AsyncIterator[dict]:
             stream_options={"include_usage": True},
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_prompt(query, sources)},
+                {
+                    "role": "user",
+                    "content": build_prompt(query, sources, lessons_mod.as_prompt_block(lessons)),
+                },
             ],
         )
         async for chunk in stream:
@@ -94,12 +103,15 @@ async def answer(query: str, top_k: int = 5) -> AsyncIterator[dict]:
 
     cost = (tokens_in * settings.llm_price_in + tokens_out * settings.llm_price_out) / 1_000_000
 
+    # count applications so an unhelpful lesson shows up in the data, not just in vibes
+    await lessons_mod.mark_used([item["id"] for item in lessons])
+
     async with SessionLocal() as session:
         session.add(
             QueryLog(
                 trace_id=trace_id,
                 query=query,
-                stage_latencies=latencies,
+                stage_latencies={**latencies, "lessons_applied": len(lessons)},
                 tokens_in=tokens_in,
                 tokens_out=tokens_out,
                 cost=cost,

@@ -55,6 +55,7 @@ class AgentResult:
     finished: bool = False
     tokens_in: int = 0
     tokens_out: int = 0
+    lessons_applied: list = field(default_factory=list)
 
 
 def _json_objects(text: str):
@@ -134,8 +135,24 @@ async def run_agent(task: str, model: str | None = None) -> AgentResult:
     model = model or settings.llm_model
     result = AgentResult()
     client = AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key)
+
+    lessons: list[dict] = []
+    try:  # a missing lessons table (fresh DB, CI) must not break the agent
+        from agent import lessons as lessons_mod
+
+        lessons = await lessons_mod.active()
+    except Exception:
+        lessons_mod = None  # type: ignore[assignment]
+    system = SYSTEM_PROMPT.replace("{max_steps}", str(MAX_STEPS))
+    if lessons and lessons_mod is not None:
+        system += "\n" + lessons_mod.as_prompt_block(lessons)
+    result.lessons_applied = [item["text"] for item in lessons]
+    if lessons and lessons_mod is not None:
+        # count applications, so a lesson that never helps is visible in the data
+        await lessons_mod.mark_used([item["id"] for item in lessons])
+
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT.replace("{max_steps}", str(MAX_STEPS))},
+        {"role": "system", "content": system},
         {"role": "user", "content": task},
     ]
     deadline = time.monotonic() + TIMEOUT_S

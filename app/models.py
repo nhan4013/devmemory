@@ -26,6 +26,8 @@ class Source(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     type: Mapped[str] = mapped_column(Text)  # repo | note | bookmark | chat
     uri: Mapped[str] = mapped_column(Text, unique=True)
+    # HEAD at the last successful sync; lets `devmem sync` diff instead of rescanning
+    last_synced_commit: Mapped[str | None] = mapped_column(Text)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -78,6 +80,22 @@ class Resolution(Base):
     fix_text: Mapped[str | None] = mapped_column(Text)
     source_chunk_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     confirmed_by_human: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Lesson(Base):
+    """A durable, human-confirmed conclusion — the difference between indexing
+    material and learning from it. Injected into later answers as context."""
+
+    __tablename__ = "lessons"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    text: Mapped[str] = mapped_column(Text)
+    scope: Mapped[str | None] = mapped_column(Text)  # repo uri this applies to; NULL = global
+    error_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("errors.id"))
+    confirmed_by_human: Mapped[bool] = mapped_column(Boolean, default=False)
+    superseded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    times_used: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
