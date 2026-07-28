@@ -13,10 +13,10 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      # setup-uv points VIRTUAL_ENV at .venv but does not create it; without an
-      # explicit venv, uv falls back to the runner's system Python, which is
-      # externally managed (PEP 668) and rejects installs.
-      - run: uv venv
+      # Install into a venv, never the runner's system Python — that interpreter
+      # is externally managed (PEP 668) and rejects installs. setup-uv already
+      # creates .venv, so --allow-existing keeps this idempotent either way.
+      - run: uv venv --allow-existing
       # no ".[ml]" / ".[analysis]" extras: tests are pure functions, torch not needed
       - run: uv pip install -e . pytest ruff
       # run the venv's binaries directly — `uv run` would re-sync the project and
@@ -42,7 +42,7 @@ jobs:
             echo "LLM_API_KEY secret not set — skipping evals"
             exit 0
           fi
-          uv venv
+          uv venv --allow-existing
           uv pip install -e .
           .venv/bin/python -m evals.calibrate
           .venv/bin/python -m evals.run --models claude-haiku-4-5-20251001 --threshold 0.5
