@@ -15,6 +15,9 @@ dependencies = [
     "openai",
     "sse-starlette",
     "pyyaml",
+    # AST chunking for .py sources — small (~650 KB), part of core ingestion
+    "tree-sitter",
+    "tree-sitter-python",
 ]
 
 [project.optional-dependencies]
