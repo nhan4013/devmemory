@@ -1,7 +1,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Computed, DateTime, Float, ForeignKey, Integer, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Computed,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -44,6 +54,31 @@ class Chunk(Base):
     token_count: Mapped[int | None] = mapped_column(Integer)
     chunk_type: Mapped[str] = mapped_column(Text)  # code | md | diff | trace | chat
     meta: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class Error(Base):
+    __tablename__ = "errors"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    raw_trace: Mapped[str] = mapped_column(Text)
+    normalized_trace: Mapped[str] = mapped_column(Text)
+    exception_type: Mapped[str] = mapped_column(Text)
+    top_frame: Mapped[str] = mapped_column(Text)
+    cluster_id: Mapped[int | None] = mapped_column(Integer)  # filled by Module 2 (HDBSCAN)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    occurrences: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class Resolution(Base):
+    __tablename__ = "resolutions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    error_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("errors.id"))
+    diagnosis: Mapped[str] = mapped_column(Text)
+    fix_text: Mapped[str | None] = mapped_column(Text)
+    source_chunk_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    confirmed_by_human: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class QueryLog(Base):

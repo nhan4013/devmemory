@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import hashlib
 import subprocess
+import sys
 from pathlib import Path
 
 from sqlalchemy import text
@@ -73,22 +74,26 @@ async def _queue_document(
     return True
 
 
+def _collect(path: Path, pattern: str) -> list[Path]:
+    # skip hidden dirs (.venv, .git) and their vendored files
+    return sorted(
+        f
+        for f in path.rglob(pattern)
+        if not any(part.startswith(".") for part in f.relative_to(path).parts)
+    )
+
+
 async def ingest(path: Path) -> None:
-    if path.suffix == ".md":
-        md_files = [path]
+    if path.suffix in (".md", ".py"):
+        files = [path]
     else:
-        md_files = sorted(
-            f
-            for f in path.rglob("*.md")
-            # skip hidden dirs (.venv, .git) and their vendored docs
-            if not any(part.startswith(".") for part in f.relative_to(path).parts)
-        )
+        files = _collect(path, "*.md") + _collect(path, "*.py")
     added = skipped = 0
 
     async with SessionLocal() as session:
-        if md_files:
+        if files:
             source_id = await _get_or_create_source(session, "note", str(path))
-            for f in md_files:
+            for f in files:
                 h = hashlib.sha256(f.read_bytes()).hexdigest()
                 if await _queue_document(session, source_id, f.name, str(f), h):
                     added += 1
@@ -169,6 +174,33 @@ async def ask(query: str) -> None:
             )
 
 
+async def triage_cmd(trace_text: str) -> None:
+    from app.triage import triage  # lazy: pulls embedding model
+
+    async for event in triage(trace_text):
+        if event["type"] == "meta":
+            print(f"exception: {event['exception_type']}  @ {event['top_frame']}")
+            if event["similar"]:
+                print("similar past errors:")
+                for i, e in enumerate(event["similar"], 1):
+                    print(
+                        f"  [E{i}] {e['exception_type']} (seen {e['occurrences']}x,"
+                        f" similarity {e['score']})"
+                    )
+            else:
+                print("no similar past errors")
+            print("\n--- diagnosis ---")
+        elif event["type"] == "token":
+            print(event["text"], end="", flush=True)
+        elif event["type"] == "done":
+            lat = event["latencies"]
+            print(
+                f"\n\nerror {event['error_id'][:8]} | trace {event['trace_id']}"
+                f" | similar {lat['similar_ms']}ms | notes {lat['notes_ms']}ms"
+                f" | generate {lat['generate_ms']}ms"
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="devmem")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -186,11 +218,17 @@ def main() -> None:
     p_ask = sub.add_parser("ask", help="RAG answer with citations (retrieve + rerank + LLM)")
     p_ask.add_argument("query")
 
+    p_triage = sub.add_parser("triage", help="diagnose a stack trace (file path, or - for stdin)")
+    p_triage.add_argument("trace", help="path to a file containing the trace, or - for stdin")
+
     args = parser.parse_args()
     if args.cmd == "ingest":
         asyncio.run(ingest(args.path.resolve()))
     elif args.cmd == "ask":
         asyncio.run(ask(args.query))
+    elif args.cmd == "triage":
+        text_ = sys.stdin.read() if args.trace == "-" else Path(args.trace).read_text()
+        asyncio.run(triage_cmd(text_))
     elif args.hybrid:
         asyncio.run(hybrid(args.query, args.n))
     else:

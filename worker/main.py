@@ -48,7 +48,7 @@ async def _set_doc_status(session: AsyncSession, doc_id: int, status: str) -> No
 
 
 def _load_raw(raw_uri: str) -> tuple[str, str]:
-    """Return (raw_text, kind). raw_uri 'git:<repo>#<sha>' -> commit, else markdown file."""
+    """Return (raw_text, kind): 'git:<repo>#<sha>' -> commit, *.py -> py, else md."""
     if raw_uri.startswith("git:"):
         repo, sha = raw_uri[4:].rsplit("#", 1)
         out = subprocess.run(
@@ -58,7 +58,8 @@ def _load_raw(raw_uri: str) -> tuple[str, str]:
             check=True,
         )
         return out.stdout, "commit"
-    return Path(raw_uri).read_text(), "md"
+    kind = "py" if raw_uri.endswith(".py") else "md"
+    return Path(raw_uri).read_text(), kind
 
 
 async def _process_document(session: AsyncSession, doc_id: int) -> int:
@@ -72,13 +73,27 @@ async def _process_document(session: AsyncSession, doc_id: int) -> int:
 
     await _set_doc_status(session, doc_id, "chunking")
     sentry_sdk.set_tag("stage", "chunking")
-    chunks = parse_commit(raw) if kind == "commit" else parse_markdown(raw)
+    if kind == "commit":
+        chunks = parse_commit(raw)
+    elif kind == "py":
+        from worker.code_chunker import parse_python  # lazy: tree-sitter import
+
+        chunks = parse_python(raw, path=row.raw_uri)
+    else:
+        chunks = parse_markdown(raw)
 
     # retry-safe: wipe any chunks from a previous partial attempt
     await session.execute(text("DELETE FROM chunks WHERE document_id = :id"), {"id": doc_id})
     rows = [Chunk(document_id=doc_id, ordinal=ordinal, **c) for ordinal, c in enumerate(chunks)]
     session.add_all(rows)
     await session.commit()
+
+    if not rows:  # empty file (e.g. bare __init__.py) -> nothing to embed
+        await session.execute(
+            text("UPDATE documents SET status = 'ready' WHERE id = :id"), {"id": doc_id}
+        )
+        await session.commit()
+        return 0
 
     await _set_doc_status(session, doc_id, "embedding")
     sentry_sdk.set_tag("stage", "embedding")
