@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/root/projects/AI_2/devmemory/worker/main.py", line 88, in _process_document
+    await session.commit()
+  File "/root/projects/AI_2/devmemory/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py", line 2028, in commit
+    trans.commit(_to_root=True)
+  File "/root/projects/AI_2/devmemory/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1967, in _exec_single_context
+    self.dialect.do_execute(cursor, str_statement, effective_parameters, context)
+sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) <class 'asyncpg.exceptions.GeneratedAlwaysError'>: cannot insert a non-DEFAULT value into column "content_tsv"
